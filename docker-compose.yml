@@ -1,0 +1,37 @@
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: glamai-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: glamai
+      POSTGRES_PASSWORD: glamai
+      POSTGRES_DB: glamai
+    ports:
+      - "5432:5432"
+    volumes:
+      - db_data:/var/lib/postgresql/data
+      - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U glamai -d glamai"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  app:
+    build: .
+    container_name: glamai-app
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgres://glamai:glamai@db:5432/glamai
+      AUTH_SECRET: ${AUTH_SECRET:?set AUTH_SECRET in .env}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:?set OPENAI_API_KEY in .env}
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  db_data:
