@@ -25,6 +25,7 @@ export default function MakeupStudio({
 }) {
   const imgRef = useRef<HTMLImageElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const srcRef = useRef<HTMLImageElement | null>(null);
   const [landmarks, setLandmarks] = useState<Landmark[] | null>(null);
   const [status, setStatus] = useState<"loading" | "ready" | "no-face" | "error">("loading");
   const [errorMsg, setErrorMsg] = useState("");
@@ -48,6 +49,7 @@ export default function MakeupStudio({
           setStatus("no-face");
           return;
         }
+        srcRef.current = img;
         setLandmarks(lm);
         // size canvas to natural image dimensions
         const canvas = canvasRef.current;
@@ -77,7 +79,7 @@ export default function MakeupStudio({
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas || !landmarks) return;
-    paintMakeup(canvas, landmarks, colors);
+    paintMakeup(canvas, srcRef.current, landmarks, colors);
   }, [colors, landmarks]);
 
   const apply = (hex: string) => {
