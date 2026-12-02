@@ -16,7 +16,17 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Заполни все поля" }, { status: 400 });
   }
 
-  const result = await registerUser({ email, name, password });
+  let result: Awaited<ReturnType<typeof registerUser>>;
+  try {
+    result = await registerUser({ email, name, password });
+  } catch (e: unknown) {
+    // Чаще всего — не подключена база (DATABASE_URL) на хостинге
+    console.error("auth error:", e);
+    const msg = e instanceof Error && /DATABASE_URL/.test(e.message)
+      ? "Вход временно недоступен: база данных не подключена"
+      : "Сервер не смог обработать запрос, попробуйте позже";
+    return NextResponse.json({ error: msg }, { status: 500 });
+  }
   if (!result.ok) {
     return NextResponse.json({ error: result.error }, { status: 400 });
   }

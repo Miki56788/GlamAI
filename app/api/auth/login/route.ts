@@ -16,7 +16,16 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Введи email и пароль" }, { status: 400 });
   }
 
-  const user = await authenticate(email, password);
+  let user: Awaited<ReturnType<typeof authenticate>>;
+  try {
+    user = await authenticate(email, password);
+  } catch (e: unknown) {
+    console.error("auth error:", e);
+    const msg = e instanceof Error && /DATABASE_URL/.test(e.message)
+      ? "Вход временно недоступен: база данных не подключена"
+      : "Сервер не смог обработать запрос, попробуйте позже";
+    return NextResponse.json({ error: msg }, { status: 500 });
+  }
   if (!user) {
     return NextResponse.json({ error: "Неверный email или пароль" }, { status: 401 });
   }
