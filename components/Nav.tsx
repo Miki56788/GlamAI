@@ -40,6 +40,9 @@ export default function Nav({ onReset, showReset }: { onReset: () => void; showR
       </button>
 
       <div className="flex items-center gap-5">
+        <Link href="/lipstick" className="label hover:text-ink-900 transition">
+          Помада
+        </Link>
         {loaded && (
           me ? (
             <>
