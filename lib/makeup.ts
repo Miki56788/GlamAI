@@ -91,8 +91,9 @@ export function paintMakeup(
       }
     });
     blend(ctx, tint(soften(mask, faceW * 0.07), zones.cheeks), [
-      ["multiply", 0.3],
-      ["soft-light", 0.35]
+      // "color" переносит оттенок румян на кожу (как у губ), multiply даёт лёгкую плотность
+      ["color", 0.4],
+      ["multiply", 0.35]
     ]);
   }
 
@@ -189,7 +190,12 @@ function soften(mask: HTMLCanvasElement, radius: number): HTMLCanvasElement {
     boxBlur(a, sw, sh, sr, true);
     boxBlur(a, sw, sh, sr, false);
   }
+  // Возвращаем плотность центра: размытие «съедает» пик, а нам нужен мягкий край, не бледность
+  let peak = 0;
+  for (let i = 0; i < a.length; i++) if (a[i] > peak) peak = a[i];
+  const gain = peak > 0 ? 255 / peak : 1;
   for (let i = 0; i < a.length; i++) {
+    a[i] = Math.min(255, a[i] * gain);
     img.data[i * 4] = 0;
     img.data[i * 4 + 1] = 0;
     img.data[i * 4 + 2] = 0;

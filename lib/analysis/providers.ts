@@ -7,7 +7,7 @@ import { makeupText } from "../makeupPalette";
 import { cautionFor, metalsFor, paletteFor, seasonFromParams, SEASON_NAMES } from "./seasonPalettes";
 import { seasonsInFamily, familyOf as seasonFamily } from "../seasons";
 import { describeMeasure, measureSkin } from "./skinScience";
-import { diversify } from "./paletteQuality";
+import { diversify, tame } from "./paletteQuality";
 
 export type Provider = "openai" | "claude";
 
@@ -96,6 +96,7 @@ const OPENAI_SYSTEM = `Ты — профессиональный колорис�
 Дай практичные рекомендации. Это рекомендации, а не правила: не используй слова «нельзя» и «не носить».
 - Палитра из 12 цветов одежды с hex и русским названием, отсортированная от самых выигрышных: первые 6 — лучшие.
   Палитра должна быть живой и разнообразной: цвета минимум из 5 разных семейств (красно-розовые, коралловые, жёлтые/золотые, зелёные, бирюзовые, синие, фиолетовые). Нейтральных (бежевый, серый, коричневый, белый, чёрный) — максимум 2: базовые нейтральные показываются отдельно. Не давай почти одинаковых оттенков. Насыщенность и светлота — по сезону (мягкие сезоны — приглушённые, но всё равно разные по оттенку).
+  Палитра — для реального гардероба: в основном спокойные, сложные оттенки (пыльные, глубокие, благородные — как у хороших брендов одежды), и максимум 1–2 ярких акцента. Не предлагай неоновые и кислотные цвета, салатовый/лаймовый, ярко-голубой, неоново-розовый — вместо них их взрослые версии: мох/олива/шалфей, серо-голубой/джинсовый, пыльная роза/малина.
 - 6 цветов, с которыми стоит быть осторожнее у лица (тоже hex + название).
 - Подходящие металлы: gold, silver, rose-gold (один или несколько).
 - Идеи макияжа на день и вечер (тон кожи, румяна, помада, тени, акценты). Для губ, румян и век — только оттенки, подходящие для макияжа.
@@ -149,10 +150,10 @@ async function analyzeOpenAI(input: AnalysisInput) {
   const measured = measureSkin(input.skin);
   if (measured) result.depth = measured.depth;
   // Страховка: разнообразная палитра (≤2 нейтральных, разные семейства, без дублей)
-  result.palette = diversify(result.palette, [
-    ...paletteFor(result.season),
-    ...siblingPalettes(result.season)
-  ]);
+  result.palette = tame(
+    diversify(result.palette, [...paletteFor(result.season), ...siblingPalettes(result.season)]),
+    result.season
+  );
   if (!Array.isArray(result.avoid) || !result.avoid.length) result.avoid = cautionFor(result.season);
   result.provider = "GPT-4o";
   return {
@@ -260,7 +261,7 @@ async function analyzeClaude(input: AnalysisInput) {
     contrast: p.contrast,
     saturation: p.saturation,
     confidence: p.confidence,
-    palette: diversify(paletteFor(season), siblingPalettes(season)),
+    palette: tame(diversify(paletteFor(season), siblingPalettes(season)), season),
     avoid: cautionFor(season),
     metals: metalsFor(p.undertone, season),
     makeup: makeupText(p.undertone, p.depth),
