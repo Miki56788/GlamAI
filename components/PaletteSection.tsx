@@ -6,15 +6,19 @@ import type { AnalysisResult, Swatch } from "@/lib/types";
 import { useFavorites } from "@/lib/storage";
 import { copyHex, toast } from "@/lib/toast";
 import DrapeStudio from "./DrapeStudio";
+import type { FaceBox } from "@/lib/faceGeometry";
+import { basicsFor } from "@/lib/makeupPalette";
 
 const MAX_COMBO = 3;
 
 export default function PaletteSection({
   result,
-  photo
+  photo,
+  face
 }: {
   result: AnalysisResult;
   photo: string;
+  face?: FaceBox | null;
 }) {
   const [drape, setDrape] = useState<Swatch | null>(result.palette[0] ?? null);
   const [combo, setCombo] = useState<Swatch[]>([]);
@@ -58,31 +62,58 @@ export default function PaletteSection({
   const onFav = (s: Swatch) => {
     const wasFav = fav.has(s.hex);
     fav.toggle(s, result.season);
-    toast(wasFav ? "Удалено из избранного" : "Добавлено в избранное");
+    toast(wasFav ? "Отметка «Мне идёт» снята" : "Отмечено: мне идёт");
   };
+
+  // Уровни вместо одного списка: палитра от модели идёт от самых выигрышных
+  const tiers: { title: string; hint: string; items: Swatch[] }[] = [
+    {
+      title: "Лучшие",
+      hint: "ваши самые выигрышные цвета у лица",
+      items: result.palette.slice(0, 6)
+    },
+    {
+      title: "Хорошие",
+      hint: "тоже работают, особенно в одежде",
+      items: result.palette.slice(6)
+    },
+    {
+      title: "Базовые",
+      hint: "классика — основа гардероба для любого цветотипа",
+      items: basicsFor(result.undertone)
+    }
+  ].filter((t) => t.items.length > 0);
 
   return (
     <div className="grid grid-cols-12 gap-x-6">
       <div className="col-span-12 md:col-span-4 mb-10 md:mb-0">
-        <DrapeStudio photo={photo} drape={drape} />
+        <DrapeStudio photo={photo} drape={drape} face={face} />
       </div>
 
       <div className="col-span-12 md:col-span-8">
-        <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-8">
-          {result.palette.map((c, i) => (
-            <Swatch
-              key={c.hex + i}
-              swatch={c}
-              active={drape?.hex === c.hex}
-              selected={inCombo(c.hex)}
-              favorite={fav.has(c.hex)}
-              onActivate={() => setDrape(c)}
-              onCombo={() => toggleCombo(c)}
-              onFav={() => onFav(c)}
-              delay={i * 0.03}
-            />
-          ))}
-        </div>
+        {tiers.map((tier, ti) => (
+          <div key={tier.title} className={ti > 0 ? "hairline pt-6 mt-10" : ""}>
+            <div className="flex flex-wrap items-baseline gap-x-3 mb-5">
+              <p className="label !text-ink-900">{tier.title}</p>
+              <p className="text-sm text-ink-500">{tier.hint}</p>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-8">
+              {tier.items.map((c, i) => (
+                <Swatch
+                  key={tier.title + c.hex + i}
+                  swatch={c}
+                  active={drape?.hex === c.hex}
+                  selected={inCombo(c.hex)}
+                  favorite={fav.has(c.hex)}
+                  onActivate={() => setDrape(c)}
+                  onCombo={() => toggleCombo(c)}
+                  onFav={() => onFav(c)}
+                  delay={i * 0.03}
+                />
+              ))}
+            </div>
+          </div>
+        ))}
 
         {/* combo bar */}
         <AnimatePresence>
@@ -158,7 +189,7 @@ export default function PaletteSection({
             items={fav.items}
             onClear={() => {
               fav.clear();
-              toast("Избранное очищено");
+              toast("Отметки «Мне идёт» сняты");
             }}
           />
         )}
@@ -209,13 +240,17 @@ function Swatch({
         )}
 
         {/* corner buttons */}
-        <span className="absolute top-1.5 right-1.5 flex flex-col gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition">
+        <span
+          className={`absolute top-1.5 right-1.5 flex flex-col gap-1 transition md:group-hover:opacity-100 md:focus-within:opacity-100 ${
+            favorite ? "opacity-100" : "opacity-100 md:opacity-0"
+          }`}
+        >
           <ActionDot
             onClick={(e) => {
               e.stopPropagation();
               onFav();
             }}
-            label={favorite ? "Убрать из избранного" : "В избранное"}
+            label={favorite ? "Снять «Мне идёт»" : "Мне идёт"}
             active={favorite}
           >
             <HeartIcon filled={favorite} />
@@ -330,7 +365,7 @@ function FavoritesStrip({
     >
       <div className="flex items-baseline justify-between mb-4">
         <p className="label">
-          Избранное
+          Мне идёт
           <span className="text-ink-700 tabular ml-2">{items.length}</span>
         </p>
         <button

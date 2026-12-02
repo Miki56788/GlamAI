@@ -1,12 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
-import OpenAI from "openai";
+import { ADVICE_RULES, chatProvider, complete, profileFor } from "@/lib/llm";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
 
 export async function POST(req: NextRequest) {
-  if (!process.env.OPENAI_API_KEY) {
-    return NextResponse.json({ error: "OPENAI_API_KEY не задан" }, { status: 500 });
+  if (!chatProvider()) {
+    return NextResponse.json(
+      { error: "Не задан ANTHROPIC_API_KEY или OPENAI_API_KEY" },
+      { status: 500 }
+    );
   }
   try {
     const { result, swatches } = await req.json();
@@ -15,32 +18,29 @@ export async function POST(req: NextRequest) {
     }
 
     const colorList = swatches
+      .slice(0, 3)
       .map((s: { hex: string; name: string }) => `${s.name} (${s.hex})`)
       .join(", ");
 
-    const systemPrompt = `Ты — персональный колорист и стилист. Дай короткое (3–4 предложения) экспертное мнение о комбинации цветов в контексте цветотипа пользователя.
+    const system = `Ты — персональный колорист и стилист. Оцени комбинацию цветов одежды для этого человека.
 
-Отвечай по-русски, конкретно и практично:
-1) Работает ли комбо
-2) Для какого случая (повседнев / офис / вечер)
-3) Что дополнить (нейтральная база, аксессуары)
+Карточка пользователя:
+${profileFor(result)}
 
-Не начинай с "Эта комбинация" или общих фраз. Сразу к сути.
+${ADVICE_RULES}
 
-Цветотип пользователя:
-${JSON.stringify(result, null, 2)}`;
+Формат ответа — 3–4 предложения, сразу к сути:
+1) Работает ли сочетание и почему (контраст, температура цвета).
+2) Какой из цветов носить у лица, а какой ниже.
+3) Для какого случая (повседневно / офис / вечер).
+4) Чем дополнить: базовый цвет, металл из карточки.`;
 
-    const client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
-    const response = await client.chat.completions.create({
-      model: "gpt-4o-mini",
-      temperature: 0.6,
-      messages: [
-        { role: "system", content: systemPrompt },
-        { role: "user", content: `Оцени комбо из цветов: ${colorList}` }
-      ]
-    });
-
-    return NextResponse.json({ reply: response.choices[0]?.message?.content ?? "" });
+    const reply = await complete(
+      system,
+      [{ role: "user", content: `Оцени комбо: ${colorList}` }],
+      { maxTokens: 400, temperature: 0.4 }
+    );
+    return NextResponse.json({ reply });
   } catch (e: unknown) {
     return NextResponse.json(
       { error: e instanceof Error ? e.message : "unknown" },

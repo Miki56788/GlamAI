@@ -6,17 +6,28 @@ import ChatPanel from "./ChatPanel";
 import PaletteSection from "./PaletteSection";
 import SeasonCompare from "./SeasonCompare";
 import MakeupStudio from "./MakeupStudio";
-import { copyHex } from "@/lib/toast";
+import { copyHex, toast } from "@/lib/toast";
+import { useFavorites } from "@/lib/storage";
+import type { FaceBox } from "@/lib/faceGeometry";
+
+/** Ниже этого порога предлагаем переснять фото при дневном свете */
+const LOW_CONFIDENCE = 0.55;
 
 export default function ResultView({
   result,
   photo,
-  onReset
+  face,
+  onReset,
+  onRetake
 }: {
   result: AnalysisResult;
   photo: string;
+  face?: FaceBox | null;
   onReset: () => void;
+  onRetake?: () => void;
 }) {
+  const lowConfidence =
+    typeof result.confidence === "number" && result.confidence < LOW_CONFIDENCE;
   return (
     <motion.div
       initial={{ opacity: 0 }}
@@ -68,15 +79,40 @@ export default function ResultView({
           >
             {result.explanation}
           </motion.p>
+
+          {lowConfidence && (
+            <div role="status" className="card mt-8 p-5 max-w-2xl">
+              <p className="text-ink-800 leading-relaxed">
+                Анализ не очень уверен: похоже, свет искажает цвет кожи (жёлтая лампа, тень
+                или фильтр). Для точного результата переснимите фото лицом к окну при дневном
+                свете.
+              </p>
+              {onRetake && (
+                <button onClick={onRetake} className="btn btn-ghost mt-4">
+                  Переснять фото
+                </button>
+              )}
+            </div>
+          )}
+
+          <p className="mt-8 text-sm text-ink-500 max-w-2xl leading-relaxed">
+            Это рекомендации, а не правила. Цвет рядом с лицом меняет то, как выглядит кожа, —
+            мы показываем, какие оттенки работают на вас, а выбор всегда за вами. Не согласны?
+            Отметьте цвет «Мне идёт».
+          </p>
         </div>
       </section>
 
       <Section index="01" eyebrow="Палитра" title="Драпировка и цвета">
-        <PaletteSection result={result} photo={photo} />
+        <PaletteSection result={result} photo={photo} face={face} />
       </Section>
 
-      <Section index="02" eyebrow="Вне регистра" title="Оттенки, которых стоит избегать">
-        <AvoidGrid items={result.avoid} />
+      <Section index="02" eyebrow="Аккуратно" title="Осторожно у лица">
+        <p className="text-ink-600 max-w-xl mb-8 leading-relaxed">
+          Эти оттенки у самого лица могут подчеркнуть тени под глазами или покраснения. В
+          одежде ниже пояса, в аксессуарах или с базовым цветом у лица они вполне уместны.
+        </p>
+        <AvoidGrid items={result.avoid} season={result.season} />
       </Section>
 
       <Section index="03" eyebrow="Контекст" title="Соседние сезоны">
@@ -173,34 +209,54 @@ function MakeupBlock({ label, children }: { label: string; children: React.React
   );
 }
 
-function AvoidGrid({ items }: { items: Swatch[] }) {
+function AvoidGrid({ items, season }: { items: Swatch[]; season: string }) {
+  const fav = useFavorites();
   return (
     <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-x-4 gap-y-6">
-      {items.map((c, i) => (
-        <motion.figure
-          key={c.hex + i}
-          initial={{ opacity: 0, y: 8 }}
-          whileInView={{ opacity: 1, y: 0 }}
-          viewport={{ once: true }}
-          transition={{ duration: 0.4, delay: i * 0.04 }}
-        >
-          <div
-            className="aspect-square rounded-md ring-1 ring-ink-100 opacity-50 grayscale-[20%]"
-            style={{ background: c.hex }}
-          />
-          <figcaption className="mt-2 flex items-baseline justify-between gap-2">
-            <span className="text-xs text-ink-700 truncate first-letter:uppercase" title={c.name}>
-              {c.name}
-            </span>
+      {items.map((c, i) => {
+        const liked = fav.has(c.hex);
+        return (
+          <motion.figure
+            key={c.hex + i}
+            initial={{ opacity: 0, y: 8 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true }}
+            transition={{ duration: 0.4, delay: i * 0.04 }}
+          >
+            <div
+              className={`aspect-square rounded-md ring-1 ring-ink-100 transition ${
+                liked ? "" : "opacity-60 grayscale-[20%]"
+              }`}
+              style={{ background: c.hex }}
+            />
+            <figcaption className="mt-2 flex items-baseline justify-between gap-2">
+              <span className="text-xs text-ink-700 truncate first-letter:uppercase" title={c.name}>
+                {c.name}
+              </span>
+              <button
+                onClick={() => copyHex(c.hex)}
+                className="label tabular shrink-0 hover:text-accent transition !text-[9px]"
+              >
+                {c.hex.replace("#", "")}
+              </button>
+            </figcaption>
             <button
-              onClick={() => copyHex(c.hex)}
-              className="label tabular shrink-0 hover:text-accent transition !text-[9px]"
+              onClick={() => {
+                fav.toggle(c, season);
+                toast(liked ? "Отметка «Мне идёт» снята" : "Отмечено: мне идёт");
+              }}
+              aria-pressed={liked}
+              className={`mt-2 text-xs px-2.5 py-1 rounded-full transition ${
+                liked
+                  ? "bg-ink-900 text-cream-50"
+                  : "ring-1 ring-ink-200 text-ink-600 hover:ring-ink-400"
+              }`}
             >
-              {c.hex.replace("#", "")}
+              {liked ? "✓ Мне идёт" : "Мне идёт"}
             </button>
-          </figcaption>
-        </motion.figure>
-      ))}
+          </motion.figure>
+        );
+      })}
     </div>
   );
 }
