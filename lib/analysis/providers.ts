@@ -5,6 +5,9 @@ import OpenAI from "openai";
 import type { AnalysisResult, Depth, Questionnaire, SkinSample, Undertone } from "../types";
 import { makeupText } from "../makeupPalette";
 import { cautionFor, metalsFor, paletteFor, seasonFromParams, SEASON_NAMES } from "./seasonPalettes";
+import { seasonsInFamily, familyOf as seasonFamily } from "../seasons";
+import { describeMeasure, measureSkin } from "./skinScience";
+import { diversify } from "./paletteQuality";
 
 export type Provider = "openai" | "claude";
 
@@ -54,14 +57,15 @@ function userContext(input: AnalysisInput): string {
     `- Реакция кожи на солнце: ${q.sunReaction || "—"}`,
     `- Предпочтения по стилю: ${q.preferences || "не указаны"}`
   ];
-  if (input.skin) {
+  const m = measureSkin(input.skin);
+  if (input.skin && m) {
     const [L, a, b] = input.skin.lab;
     lines.push(
       "",
-      "Замер кожи кодом (средний цвет щёк и лба по пикселям фото):",
-      `- hex ${input.skin.hex}; CIE Lab: L=${L}, a=${a}, b=${b}; угол оттенка ${input.skin.hueAngle}°`,
-      "- Ориентиры: L > 70 — светлая кожа, L < 45 — глубокая; угол оттенка > 60° — скорее тёплый (желтоватый), < 45° — скорее холодный (розоватый).",
-      "- Учитывай, что свет при съёмке мог исказить цвет: если замер противоречит фото, снизь confidence."
+      "Замер кожи кодом (средний цвет щёк и лба по пикселям фото, CIELAB):",
+      `- hex ${input.skin.hex}; L*=${L}, a*=${a}, b*=${b}; угол оттенка h=${input.skin.hueAngle}°`,
+      `- ${describeMeasure(m)}`,
+      "- Глубину кожи бери из этого замера. Подтон по замеру — подсказка: свет при съёмке мог его сдвинуть, сверь с фото."
     );
   }
   return lines.join("\n");
@@ -83,8 +87,15 @@ const OPENAI_SYSTEM = `Ты — профессиональный колорис�
    - "Light Spring", "Warm Spring", "Bright Spring"
 6. confidence — насколько ты уверен (0..1). Низкая уверенность, если свет жёлтый/тёмный, есть фильтр или лицо плохо видно.
 
+Как определять подтон (опирайся на признаки, а не на общее впечатление от фото):
+- Холодный: розоватая или оливково-розовая кожа, вены на запястье синие/фиолетовые, глаза голубые, серые, серо-зелёные или холодные карие, волосы пепельные (пепельный блонд, пепельно-русый, холодный тёмный). Кожа легко краснеет на солнце.
+- Тёплый: персиковая, золотистая или жёлтая кожа, вены зеленоватые, глаза тёплые карие, ореховые, янтарные, золотисто-зелёные, волосы с золотом или рыжиной. Кожа быстро загорает.
+- Нейтральный: признаки смешаны.
+- Тёплый свет лампы делает любое фото желтее — не принимай жёлтый оттенок фото за тёплый подтон; при сомнении смотри на глаза, волосы и замер кожи.
+
 Дай практичные рекомендации. Это рекомендации, а не правила: не используй слова «нельзя» и «не носить».
 - Палитра из 12 цветов одежды с hex и русским названием, отсортированная от самых выигрышных: первые 6 — лучшие.
+  Палитра должна быть живой и разнообразной: цвета минимум из 5 разных семейств (красно-розовые, коралловые, жёлтые/золотые, зелёные, бирюзовые, синие, фиолетовые). Нейтральных (бежевый, серый, коричневый, белый, чёрный) — максимум 2: базовые нейтральные показываются отдельно. Не давай почти одинаковых оттенков. Насыщенность и светлота — по сезону (мягкие сезоны — приглушённые, но всё равно разные по оттенку).
 - 6 цветов, с которыми стоит быть осторожнее у лица (тоже hex + название).
 - Подходящие металлы: gold, silver, rose-gold (один или несколько).
 - Идеи макияжа на день и вечер (тон кожи, румяна, помада, тени, акценты). Для губ, румян и век — только оттенки, подходящие для макияжа.
@@ -134,6 +145,15 @@ async function analyzeOpenAI(input: AnalysisInput) {
   const result = JSON.parse(content) as AnalysisResult;
   if (typeof result.confidence === "number") result.confidence = clamp01(result.confidence);
   if (!isDepth(result.depth)) delete result.depth;
+  // Глубину решает измерение (ITA), а не модель
+  const measured = measureSkin(input.skin);
+  if (measured) result.depth = measured.depth;
+  // Страховка: разнообразная палитра (≤2 нейтральных, разные семейства, без дублей)
+  result.palette = diversify(result.palette, [
+    ...paletteFor(result.season),
+    ...siblingPalettes(result.season)
+  ]);
+  if (!Array.isArray(result.avoid) || !result.avoid.length) result.avoid = cautionFor(result.season);
   result.provider = "GPT-4o";
   return {
     result,
@@ -228,6 +248,9 @@ async function analyzeClaude(input: AnalysisInput) {
   );
   if (!block) throw new Error("Claude не вернул параметры анализа");
   const p = validateParams(block.input);
+  // Глубину решает измерение (ITA), а не модель
+  const measured = measureSkin(input.skin);
+  if (measured) p.depth = measured.depth;
 
   const season = seasonFromParams(p);
   const result: AnalysisResult = {
@@ -237,7 +260,7 @@ async function analyzeClaude(input: AnalysisInput) {
     contrast: p.contrast,
     saturation: p.saturation,
     confidence: p.confidence,
-    palette: paletteFor(season),
+    palette: diversify(paletteFor(season), siblingPalettes(season)),
     avoid: cautionFor(season),
     metals: metalsFor(p.undertone, season),
     makeup: makeupText(p.undertone, p.depth),
@@ -277,6 +300,15 @@ function parseDataUrl(url: string): { mediaType: string; data: string } {
   const m = /^data:(image\/(?:jpeg|png|webp|gif));base64,(.+)$/.exec(url);
   if (!m) throw new Error("ожидалось изображение в формате data URL (jpeg/png/webp)");
   return { mediaType: m[1], data: m[2] };
+}
+
+/** Палитры соседних сезонов того же семейства — для добора разнообразия. */
+function siblingPalettes(season: string) {
+  const fam = seasonFamily(season);
+  if (!fam) return [];
+  return seasonsInFamily(fam)
+    .filter((x) => x.name !== season)
+    .flatMap((x) => paletteFor(x.name));
 }
 
 function isDepth(v: unknown): v is Depth {
