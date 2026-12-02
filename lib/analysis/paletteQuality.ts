@@ -4,7 +4,7 @@
 // Если модель выдала скучную палитру — добираем цвета из таблицы сезона.
 
 import type { Swatch } from "../types";
-import { hexToHsl } from "../makeupPalette";
+import { hexToHsl, hslToHex } from "../makeupPalette";
 
 export const PALETTE_SIZE = 12;
 const MAX_NEUTRALS = 2;
@@ -99,4 +99,60 @@ export function diversify(modelPalette: unknown, fallback: Swatch[]): Swatch[] {
 /** Сколько разных цветовых семейств (без нейтральных) — для тестов и логов. */
 export function familyCount(palette: Swatch[]): number {
   return new Set(palette.map((s) => familyOf(s.hex)).filter((f) => f !== "neutral")).size;
+}
+
+// ── Носибельность: яркие цвета остаются чистыми, но их немного ──────────────
+
+/** Яркий цвет: насыщенный и средней светлоты (фуксия, ярко-зелёный, кобальт…). */
+export function isBright(hex: string): boolean {
+  if (familyOf(hex) === "neutral") return false;
+  const { s, l } = hexToHsl(hex);
+  return s >= 65 && l >= 30 && l <= 72;
+}
+
+/** Сколько ярких цветов допустимо в 12 по типу сезона. */
+export function brightLimit(season: string): number {
+  if (/^Bright /.test(season)) return 5;
+  if (/^Soft /.test(season)) return 2;
+  return 3; // Warm / Cool / Deep / Light
+}
+
+/**
+ * Яркие цвета не приглушаем (иначе они становятся грязными) — ограничиваем их
+ * количество. Лишние яркие заменяем спокойными цветами из таблицы сезона,
+ * сохраняя порядок. Только «неон» (S≈100) чуть успокаиваем, оставляя чистым.
+ */
+export function tame(palette: Swatch[], season: string, fallback: Swatch[] = []): Swatch[] {
+  const limit = brightLimit(season);
+  let bright = 0;
+  const out: Swatch[] = [];
+  const used = new Set<string>();
+  // Замены — спокойные, но цветные (нейтральные уже есть в «Базовых»)
+  const calm = fallback.filter((f) => !isBright(f.hex) && familyOf(f.hex) !== "neutral");
+  const all = palette.map((p) => p.name.toLowerCase());
+  const take = () => {
+    while (calm.length) {
+      const c = calm.shift()!;
+      if (used.has(c.hex) || all.includes(c.name.toLowerCase())) continue;
+      if (out.some((o) => distance(o.hex, c.hex) < 26 || o.name === c.name)) continue;
+      return c;
+    }
+    return null;
+  };
+
+  for (const sw of palette) {
+    let item = sw;
+    const { h, s, l } = hexToHsl(sw.hex);
+    // Неон → чистый, но не кислотный: снижаем насыщенность чуть-чуть, светлоту не трогаем
+    if (s > 92 && l > 40 && l < 62) item = { hex: hslToHex(h, 82, l).toUpperCase(), name: sw.name };
+    if (isBright(item.hex)) {
+      if (bright >= limit) {
+        const repl = take();
+        if (repl) item = repl;
+      } else bright++;
+    }
+    used.add(item.hex);
+    out.push(item);
+  }
+  return out;
 }
