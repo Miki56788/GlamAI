@@ -41,7 +41,7 @@ export default function Nav({ onReset, showReset }: { onReset: () => void; showR
 
       <div className="flex items-center gap-5">
         <Link href="/lipstick" className="label hover:text-ink-900 transition">
-          Помада
+          Примерь помаду L&apos;Oréal
         </Link>
         {loaded && (
           me ? (

@@ -30,6 +30,37 @@ export default function LipstickTryOn({
   const [landmarks, setLandmarks] = useState<Landmark[] | null>(null);
   const [status, setStatus] = useState<"loading" | "ready" | "no-face">("loading");
   const [active, setActive] = useState<LipShade | null>(null);
+  const [picks, setPicks] = useState<AiPick[] | null>(null);
+  const [pickSource, setPickSource] = useState<"ai" | "rules" | "error" | null>(null);
+
+  // Рекомендация ИИ: 3 помады под это лицо
+  useEffect(() => {
+    let cancelled = false;
+    setPicks(null);
+    fetch("/api/lipstick-pick", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ image: photo.dataUrl, skin: photo.skin })
+    })
+      .then((r) => r.json())
+      .then((d) => {
+        if (cancelled) return;
+        setPicks(Array.isArray(d.picks) ? d.picks : []);
+        setPickSource(d.source ?? null);
+      })
+      .catch(() => !cancelled && setPicks([]));
+    return () => {
+      cancelled = true;
+    };
+  }, [photo.dataUrl, photo.skin]);
+
+  // Как только есть и губы, и рекомендация — сразу показываем «дневную»
+  useEffect(() => {
+    if (status !== "ready" || !picks?.length || active) return;
+    const first = LIP_CATALOG.find((s) => s.id === picks[0].id);
+    if (first) setActive(first);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [status, picks]);
 
   // Подтон по замеру кожи → какие оттенки «ваши»
   const undertone: Undertone = measureSkin(photo.skin)?.undertoneHint ?? "neutral";
@@ -104,12 +135,11 @@ export default function LipstickTryOn({
         <div className="max-w-[340px] mx-auto md:mx-0 mt-4 min-h-[56px]">
           {active ? (
             <>
-              <p className="text-base text-ink-900">{(active as LipShade & { name: string }).name}</p>
-              {testMode && (
-                <p className="text-sm text-accent mt-1">
-                  {active.ref.brand} · {active.ref.line} · {active.ref.shade}
-                </p>
-              )}
+              <p className="text-base text-ink-900">{active.ref.shade}</p>
+              <p className="text-sm text-ink-500 mt-0.5">
+                {active.ref.brand} · {active.ref.line}
+                {testMode && <span className="tabular"> · {active.hex}</span>}
+              </p>
             </>
           ) : (
             <p className="text-sm text-ink-500">Тапни оттенок — он появится на губах.</p>
@@ -121,6 +151,14 @@ export default function LipstickTryOn({
       </div>
 
       <div className="col-span-12 md:col-span-7">
+        <AiPicks
+          picks={picks}
+          source={pickSource}
+          active={active}
+          onPick={setActive}
+          disabled={status !== "ready"}
+        />
+
         {LIP_CATALOG.length === 0 ? (
           <p className="text-ink-600">Каталог оттенков пока пуст.</p>
         ) : (
@@ -158,6 +196,71 @@ export default function LipstickTryOn({
   );
 }
 
+type AiPick = { id: string; role: "day" | "evening" | "bold"; reason: string };
+
+const ROLE_RU: Record<AiPick["role"], string> = {
+  day: "На каждый день",
+  evening: "На вечер",
+  bold: "Смелый акцент"
+};
+
+function AiPicks({
+  picks,
+  source,
+  active,
+  onPick,
+  disabled
+}: {
+  picks: AiPick[] | null;
+  source: "ai" | "rules" | "error" | null;
+  active: LipShade | null;
+  onPick: (s: LipShade) => void;
+  disabled: boolean;
+}) {
+  if (picks && picks.length === 0) return null;
+  return (
+    <div className="card p-5 md:p-6 mb-10">
+      <div className="flex flex-wrap items-baseline gap-x-3 mb-4">
+        <p className="label !text-ink-900">
+          {source === "rules" ? "Подбор для вашего лица" : "Рекомендация ИИ для вашего лица"}
+        </p>
+        <p className="text-sm text-ink-500">по фото, подтону и глубине кожи</p>
+      </div>
+      {!picks ? (
+        <p className="text-sm text-ink-500">Анализирую лицо и подбираю помады…</p>
+      ) : (
+        <div className="grid sm:grid-cols-3 gap-4">
+          {picks.map((p) => {
+            const shade = LIP_CATALOG.find((s) => s.id === p.id);
+            if (!shade) return null;
+            const on = active?.id === shade.id;
+            return (
+              <button
+                key={p.id}
+                onClick={() => onPick(shade)}
+                disabled={disabled}
+                className={`text-left rounded-md p-3 transition ring-1 disabled:opacity-50 ${
+                  on ? "ring-2 ring-accent bg-cream-50" : "ring-ink-100 hover:ring-ink-300"
+                }`}
+              >
+                <p className="label mb-2">{ROLE_RU[p.role]}</p>
+                <div className="flex items-center gap-3">
+                  <span
+                    className="w-9 h-9 rounded-full ring-1 ring-ink-100 shrink-0"
+                    style={{ background: shade.hex }}
+                  />
+                  <span className="text-sm text-ink-900 leading-tight">{shade.ref.shade}</span>
+                </div>
+                <p className="text-xs text-ink-600 mt-2 leading-snug">{p.reason}</p>
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function ShadeGrid({
   title,
   hint,
@@ -190,7 +293,7 @@ function ShadeGrid({
               onClick={() => onPick(on ? null : s)}
               disabled={disabled}
               className="text-left disabled:opacity-40"
-              title={testMode ? `${s.ref.shade}` : s.name}
+              title={`${s.ref.brand} · ${s.ref.shade}`}
             >
               <span
                 className={`block aspect-square rounded-full transition ${
@@ -199,7 +302,8 @@ function ShadeGrid({
                 style={{ background: s.hex }}
               />
               <span className="block mt-1.5 text-[11px] leading-tight text-ink-600">
-                {testMode ? s.ref.shade : s.name}
+                {s.ref.shade}
+                {testMode && <span className="block text-ink-400 tabular">{s.hex}</span>}
               </span>
             </button>
           );
