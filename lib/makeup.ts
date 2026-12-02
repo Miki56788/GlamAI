@@ -74,19 +74,25 @@ export function paintMakeup(
       for (const { cheek, edge } of CHEEKS) {
         const c = pt(cheek);
         const e = pt(edge);
-        // Центр румян — на скуле, ближе к виску
-        const cx = c.x + (e.x - c.x) * 0.25;
-        const cy = c.y + (e.y - c.y) * 0.25 - faceW * 0.015;
-        // Вытянуто вдоль скулы и чуть вверх к виску
-        const angle = Math.atan2(e.y - c.y, e.x - c.x) + (e.x > c.x ? -0.35 : 0.35);
-        m.beginPath();
-        m.ellipse(cx, cy, faceW * 0.13, faceW * 0.075, angle, 0, Math.PI * 2);
-        m.fill();
+        // Яблочко щеки → вверх к виску: несколько перекрывающихся пятен дают вытянутый мазок
+        for (const [t, rx, ry, a] of [
+          [0.05, 0.085, 0.06, 1],
+          [0.3, 0.09, 0.055, 0.85],
+          [0.55, 0.07, 0.045, 0.6]
+        ] as const) {
+          const cx = c.x + (e.x - c.x) * t;
+          const cy = c.y + (e.y - c.y) * t - faceW * (0.01 + t * 0.07);
+          m.globalAlpha = a;
+          m.beginPath();
+          m.ellipse(cx, cy, faceW * rx, faceW * ry, Math.atan2(e.y - c.y, e.x - c.x) - 0.3 * Math.sign(e.x - c.x), 0, Math.PI * 2);
+          m.fill();
+        }
+        m.globalAlpha = 1;
       }
     });
-    blend(ctx, tint(soften(mask, faceW * 0.06), zones.cheeks), [
-      ["multiply", 0.32],
-      ["soft-light", 0.25]
+    blend(ctx, tint(soften(mask, faceW * 0.07), zones.cheeks), [
+      ["multiply", 0.3],
+      ["soft-light", 0.35]
     ]);
   }
 
@@ -107,9 +113,13 @@ export function paintMakeup(
         m.fill();
       }
     });
-    blend(ctx, tint(soften(mask, faceW * 0.018), zones.eyes), [
-      ["multiply", 0.5],
-      ["soft-light", 0.2]
+    // Градиент: плотнее у линии ресниц, к складке сходит на нет
+    const lidY = (pt(159).y + pt(386).y) / 2;
+    const browY = (pt(52).y + pt(282).y) / 2;
+    const shaped = fadeVertical(mask, lidY, browY);
+    blend(ctx, tint(soften(shaped, faceW * 0.022), zones.eyes), [
+      ["multiply", 0.45],
+      ["soft-light", 0.25]
     ]);
   }
 
@@ -141,36 +151,110 @@ function makeLayer(w: number, h: number, draw: (ctx: CanvasRenderingContext2D) =
   return c;
 }
 
-/** Растушёвка маски. ctx.filter есть не везде (старый Safari) — тогда размываем через уменьшение. */
+/**
+ * Растушёвка маски: свой размытие (3 прохода box blur ≈ гаусс) по альфа-каналу.
+ * Не зависит от ctx.filter, которого нет в Safari на iPhone. Для скорости
+ * работаем в уменьшенной копии только той области, где есть маска.
+ */
 function soften(mask: HTMLCanvasElement, radius: number): HTMLCanvasElement {
-  const r = Math.max(1, radius);
+  const W = mask.width;
+  const H = mask.height;
   const out = document.createElement("canvas");
-  out.width = mask.width;
-  out.height = mask.height;
-  const ctx = out.getContext("2d")!;
-  if (supportsFilter(ctx)) {
-    ctx.filter = `blur(${r.toFixed(1)}px)`;
-    ctx.drawImage(mask, 0, 0);
-    ctx.filter = "none";
-    return out;
-  }
-  // Запасной вариант: два шага уменьшения и увеличение со сглаживанием
-  const k = Math.max(1, r / 2);
+  out.width = W;
+  out.height = H;
+  const box = alphaBounds(mask);
+  if (!box) return out;
+
+  const r = Math.max(1, radius);
+  const pad = Math.ceil(r * 2.5);
+  const x0 = Math.max(0, box.x0 - pad);
+  const y0 = Math.max(0, box.y0 - pad);
+  const x1 = Math.min(W, box.x1 + pad);
+  const y1 = Math.min(H, box.y1 + pad);
+  const scale = Math.max(1, r / 6); // в уменьшенной копии радиус ~6 px
+  const sw = Math.max(1, Math.round((x1 - x0) / scale));
+  const sh = Math.max(1, Math.round((y1 - y0) / scale));
+  const sr = Math.max(1, Math.round(r / scale));
+
   const small = document.createElement("canvas");
-  small.width = Math.max(1, Math.round(mask.width / k));
-  small.height = Math.max(1, Math.round(mask.height / k));
-  const s = small.getContext("2d")!;
-  s.imageSmoothingQuality = "high";
-  s.drawImage(mask, 0, 0, small.width, small.height);
-  const tiny = document.createElement("canvas");
-  tiny.width = Math.max(1, Math.round(small.width / 2));
-  tiny.height = Math.max(1, Math.round(small.height / 2));
-  const t = tiny.getContext("2d")!;
-  t.imageSmoothingQuality = "high";
-  t.drawImage(small, 0, 0, tiny.width, tiny.height);
-  ctx.imageSmoothingQuality = "high";
-  ctx.drawImage(tiny, 0, 0, out.width, out.height);
+  small.width = sw;
+  small.height = sh;
+  const sctx = small.getContext("2d", { willReadFrequently: true })!;
+  sctx.imageSmoothingQuality = "high";
+  sctx.drawImage(mask, x0, y0, x1 - x0, y1 - y0, 0, 0, sw, sh);
+  const img = sctx.getImageData(0, 0, sw, sh);
+  const a = new Float32Array(sw * sh);
+  for (let i = 0; i < a.length; i++) a[i] = img.data[i * 4 + 3];
+  for (let pass = 0; pass < 3; pass++) {
+    boxBlur(a, sw, sh, sr, true);
+    boxBlur(a, sw, sh, sr, false);
+  }
+  for (let i = 0; i < a.length; i++) {
+    img.data[i * 4] = 0;
+    img.data[i * 4 + 1] = 0;
+    img.data[i * 4 + 2] = 0;
+    img.data[i * 4 + 3] = a[i];
+  }
+  sctx.putImageData(img, 0, 0);
+
+  const octx = out.getContext("2d")!;
+  octx.imageSmoothingQuality = "high";
+  octx.drawImage(small, 0, 0, sw, sh, x0, y0, x1 - x0, y1 - y0);
   return out;
+}
+
+/** Скользящее среднее по строкам (horizontal) или столбцам. */
+function boxBlur(a: Float32Array, w: number, h: number, r: number, horizontal: boolean) {
+  const len = horizontal ? w : h;
+  const lines = horizontal ? h : w;
+  const buf = new Float32Array(len);
+  const size = r * 2 + 1;
+  for (let line = 0; line < lines; line++) {
+    const idx = (i: number) => (horizontal ? line * w + i : i * w + line);
+    let sum = 0;
+    for (let i = -r; i <= r; i++) sum += a[idx(Math.min(len - 1, Math.max(0, i)))];
+    for (let i = 0; i < len; i++) {
+      buf[i] = sum / size;
+      const add = Math.min(len - 1, i + r + 1);
+      const sub = Math.max(0, i - r);
+      sum += a[idx(add)] - a[idx(sub)];
+    }
+    for (let i = 0; i < len; i++) a[idx(i)] = buf[i];
+  }
+}
+
+function alphaBounds(c: HTMLCanvasElement) {
+  const ctx = c.getContext("2d", { willReadFrequently: true })!;
+  const d = ctx.getImageData(0, 0, c.width, c.height).data;
+  let x0 = c.width, y0 = c.height, x1 = -1, y1 = -1;
+  for (let y = 0; y < c.height; y += 2) {
+    for (let x = 0; x < c.width; x += 2) {
+      if (d[(y * c.width + x) * 4 + 3] > 0) {
+        if (x < x0) x0 = x;
+        if (x > x1) x1 = x;
+        if (y < y0) y0 = y;
+        if (y > y1) y1 = y;
+      }
+    }
+  }
+  return x1 < 0 ? null : { x0, y0, x1: x1 + 2, y1: y1 + 2 };
+}
+
+/** Маска × вертикальный градиент: 100% у века, ~15% у брови. */
+function fadeVertical(mask: HTMLCanvasElement, fromY: number, toY: number): HTMLCanvasElement {
+  const c = document.createElement("canvas");
+  c.width = mask.width;
+  c.height = mask.height;
+  const ctx = c.getContext("2d")!;
+  ctx.drawImage(mask, 0, 0);
+  const g = ctx.createLinearGradient(0, fromY, 0, toY);
+  g.addColorStop(0, "rgba(0,0,0,1)");
+  g.addColorStop(0.6, "rgba(0,0,0,0.55)");
+  g.addColorStop(1, "rgba(0,0,0,0.12)");
+  ctx.globalCompositeOperation = "destination-in";
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, c.width, c.height);
+  return c;
 }
 
 /** Цветной слой по форме маски (с её мягкими краями). */
@@ -198,20 +282,6 @@ function blend(
     ctx.drawImage(layer, 0, 0);
     ctx.restore();
   }
-}
-
-let filterSupport: boolean | null = null;
-function supportsFilter(ctx: CanvasRenderingContext2D): boolean {
-  if (filterSupport === null) {
-    try {
-      ctx.filter = "blur(1px)";
-      filterSupport = ctx.filter === "blur(1px)";
-      ctx.filter = "none";
-    } catch {
-      filterSupport = false;
-    }
-  }
-  return filterSupport;
 }
 
 function polygon(ctx: CanvasRenderingContext2D, pts: P[]) {
