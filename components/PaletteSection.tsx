@@ -77,12 +77,9 @@ export default function PaletteSection({
       hint: "тоже работают, особенно в одежде",
       items: result.palette.slice(6)
     },
-    {
-      title: "Базовые",
-      hint: "классика — основа гардероба для любого цветотипа",
-      items: basicsFor(result.undertone)
-    }
   ].filter((t) => t.items.length > 0);
+  // Базовые — компактной строкой: это фон гардероба, а не главные цвета
+  const basics = basicsFor(result.undertone);
 
   return (
     <div className="grid grid-cols-12 gap-x-6">
@@ -114,6 +111,33 @@ export default function PaletteSection({
             </div>
           </div>
         ))}
+
+        <div className="hairline pt-6 mt-10">
+          <div className="flex flex-wrap items-baseline gap-x-3 mb-4">
+            <p className="label !text-ink-900">Базовые</p>
+            <p className="text-sm text-ink-500">
+              классика — основа гардероба для любого цветотипа
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-x-5 gap-y-3">
+            {basics.map((c) => (
+              <button
+                key={c.hex}
+                onClick={() => setDrape(c)}
+                className="flex items-center gap-2 group"
+                title={`Драпировать ${c.name}`}
+              >
+                <span
+                  className={`w-8 h-8 rounded-full ring-1 transition ${
+                    drape?.hex === c.hex ? "ring-2 ring-accent" : "ring-ink-200 group-hover:ring-ink-400"
+                  }`}
+                  style={{ background: c.hex }}
+                />
+                <span className="text-sm text-ink-700 first-letter:uppercase">{c.name}</span>
+              </button>
+            ))}
+          </div>
+        </div>
 
         {/* combo bar */}
         <AnimatePresence>
