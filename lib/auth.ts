@@ -37,7 +37,7 @@ function getPool(): { query: Pool["query"] } {
   }
   const p = pool;
   if (!schemaReady) {
-    schemaReady = p.query(SCHEMA).catch((e) => {
+    schemaReady = p.query(SCHEMA).catch((e: unknown) => {
       schemaReady = null; // попробуем ещё раз при следующем запросе
       throw e;
     });
