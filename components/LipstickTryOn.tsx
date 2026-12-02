@@ -104,12 +104,11 @@ export default function LipstickTryOn({
         <div className="max-w-[340px] mx-auto md:mx-0 mt-4 min-h-[56px]">
           {active ? (
             <>
-              <p className="text-base text-ink-900">{(active as LipShade & { name: string }).name}</p>
-              {testMode && (
-                <p className="text-sm text-accent mt-1">
-                  {active.ref.brand} · {active.ref.line} · {active.ref.shade}
-                </p>
-              )}
+              <p className="text-base text-ink-900">{active.ref.shade}</p>
+              <p className="text-sm text-ink-500 mt-0.5">
+                {active.ref.brand} · {active.ref.line}
+                {testMode && <span className="tabular"> · {active.hex}</span>}
+              </p>
             </>
           ) : (
             <p className="text-sm text-ink-500">Тапни оттенок — он появится на губах.</p>
@@ -190,7 +189,7 @@ function ShadeGrid({
               onClick={() => onPick(on ? null : s)}
               disabled={disabled}
               className="text-left disabled:opacity-40"
-              title={testMode ? `${s.ref.shade}` : s.name}
+              title={`${s.ref.brand} · ${s.ref.shade}`}
             >
               <span
                 className={`block aspect-square rounded-full transition ${
@@ -199,7 +198,8 @@ function ShadeGrid({
                 style={{ background: s.hex }}
               />
               <span className="block mt-1.5 text-[11px] leading-tight text-ink-600">
-                {testMode ? s.ref.shade : s.name}
+                {s.ref.shade}
+                {testMode && <span className="block text-ink-400 tabular">{s.hex}</span>}
               </span>
             </button>
           );
