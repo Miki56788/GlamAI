@@ -12,15 +12,43 @@ export type PublicUser = {
 const COOKIE_NAME = "glamai_session";
 const SESSION_DAYS = 30;
 
+// Схема как в db/init.sql. На хостинге (Render) init.sql никто не запускает,
+// поэтому таблица создаётся при первом запросе; IF NOT EXISTS — безопасно повторять.
+const SCHEMA = `
+CREATE TABLE IF NOT EXISTS users (
+  id            UUID PRIMARY KEY,
+  email         TEXT UNIQUE NOT NULL,
+  name          TEXT NOT NULL,
+  password_hash TEXT NOT NULL,
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS users_email_idx ON users (email);
+`;
+
 let pool: Pool | null = null;
-function getPool(): Pool {
+let schemaReady: Promise<unknown> | null = null;
+
+function getPool(): { query: Pool["query"] } {
   if (!pool) {
     if (!process.env.DATABASE_URL) {
       throw new Error("DATABASE_URL не задан");
     }
     pool = new Pool({ connectionString: process.env.DATABASE_URL });
   }
-  return pool;
+  const p = pool;
+  if (!schemaReady) {
+    schemaReady = p.query(SCHEMA).catch((e) => {
+      schemaReady = null; // попробуем ещё раз при следующем запросе
+      throw e;
+    });
+  }
+  const ready = schemaReady;
+  // Каждый запрос ждёт, пока таблица создана
+  const query = (async (...args: unknown[]) => {
+    await ready;
+    return (p.query as (...a: unknown[]) => unknown)(...args);
+  }) as unknown as Pool["query"];
+  return { query };
 }
 
 function getSecret(): string {
