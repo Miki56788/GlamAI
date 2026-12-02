@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { motion } from "framer-motion";
 import type { Questionnaire as Q } from "@/lib/types";
+import { objectPosition, type FaceBox } from "@/lib/faceGeometry";
 
 const EYE = ["голубой", "серый", "зелёный", "ореховый", "карий", "тёмно-карий"];
 const HAIR = [
@@ -23,10 +24,12 @@ const SUN = [
 
 export default function Questionnaire({
   photo,
+  face,
   onSubmit,
   onBack
 }: {
   photo: string;
+  face?: FaceBox | null;
   onSubmit: (q: Q) => void;
   onBack: () => void;
 }) {
@@ -51,6 +54,7 @@ export default function Questionnaire({
           src={photo}
           alt=""
           className="hidden md:block w-24 h-24 rounded-md object-cover mt-6 ring-1 ring-ink-100"
+          style={{ objectPosition: objectPosition(face) }}
         />
       </div>
 

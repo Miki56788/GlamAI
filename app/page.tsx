@@ -10,12 +10,14 @@ import Questionnaire from "@/components/Questionnaire";
 import ResultView from "@/components/ResultView";
 import Toaster from "@/components/Toaster";
 import type { AnalysisResult, Questionnaire as Q } from "@/lib/types";
+import type { PreparedPhoto } from "@/lib/photo";
 
 type Step = "upload" | "questionnaire" | "analyzing" | "result" | "error";
 
 export default function Home() {
   const [step, setStep] = useState<Step>("upload");
-  const [photo, setPhoto] = useState<string | null>(null);
+  const [prepared, setPrepared] = useState<PreparedPhoto | null>(null);
+  const photo = prepared?.dataUrl ?? null;
   const [result, setResult] = useState<AnalysisResult | null>(null);
   const [error, setError] = useState<string>("");
   const flowRef = useRef<HTMLDivElement>(null);
@@ -33,11 +35,14 @@ export default function Home() {
       const res = await fetch("/api/analyze", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ image: photo, questionnaire: q })
+        body: JSON.stringify({ image: photo, questionnaire: q, skin: prepared?.skin ?? null })
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "ошибка анализа");
-      setResult(data);
+      // _meta (модель, время, токены) нужна только для сравнения моделей
+      // eslint-disable-next-line @typescript-eslint/no-unused-vars
+      const { _meta, ...analysis } = data;
+      setResult(analysis as AnalysisResult);
       setStep("result");
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : "неизвестная ошибка");
@@ -46,7 +51,7 @@ export default function Home() {
   };
 
   const reset = () => {
-    setPhoto(null);
+    setPrepared(null);
     setResult(null);
     setError("");
     setStep("upload");
@@ -89,8 +94,8 @@ export default function Home() {
               className={showLanding ? "hairline" : ""}
             >
               <PhotoUpload
-                onUpload={(b64) => {
-                  setPhoto(b64);
+                onUpload={(p) => {
+                  setPrepared(p);
                   setStep("questionnaire");
                   scrollToFlow();
                 }}
@@ -108,6 +113,7 @@ export default function Home() {
             >
               <Questionnaire
                 photo={photo}
+                face={prepared?.face ?? null}
                 onSubmit={analyze}
                 onBack={() => setStep("upload")}
               />
@@ -144,7 +150,18 @@ export default function Home() {
               exit={{ opacity: 0 }}
               transition={{ duration: 0.5 }}
             >
-              <ResultView result={result} photo={photo} onReset={reset} />
+              <ResultView
+                result={result}
+                photo={photo}
+                face={prepared?.face ?? null}
+                onReset={reset}
+                onRetake={() => {
+                  setPrepared(null);
+                  setResult(null);
+                  setStep("upload");
+                  scrollToFlow();
+                }}
+              />
             </motion.div>
           )}
 
@@ -175,7 +192,7 @@ export default function Home() {
 
       <footer className="hairline pt-6 mt-20 flex items-center justify-between text-ink-400">
         <p className="label">© 2026 · GlamAI · Colour Index No. 01</p>
-        <p className="label">Powered by GPT-4o</p>
+        <p className="label">Powered by {result?.provider ?? "AI"}</p>
       </footer>
     </main>
     </>

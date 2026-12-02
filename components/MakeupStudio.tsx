@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import type { AnalysisResult } from "@/lib/types";
 import { detectLandmarks, type Landmark } from "@/lib/face";
 import { paintMakeup, type ZoneColors } from "@/lib/makeup";
 import { copyHex } from "@/lib/toast";
+import { recommend, resolveDepth } from "@/lib/makeupPalette";
 
 type Zone = "lips" | "eyes" | "cheeks";
 
@@ -85,7 +86,15 @@ export default function MakeupStudio({
 
   const reset = () => setColors({ lips: null, eyes: null, cheeks: null });
 
-  const allPalette = [...result.palette];
+  // Губы, щёки и веки получают только цвета из своего коридора (lib/makeupRules.ts):
+  // подтон выбирает семейство оттенков, глубина кожи — светлоту.
+  const depth = resolveDepth(result.season, result.depth);
+  const byZone = useMemo(() => recommend(result.undertone, depth), [result.undertone, depth]);
+  const zonePalette = byZone[activeZone];
+  const allPalette = useMemo(
+    () => [...byZone.lips, ...byZone.cheeks, ...byZone.eyes],
+    [byZone]
+  );
 
   return (
     <div className="grid grid-cols-12 gap-x-6">
@@ -151,9 +160,8 @@ export default function MakeupStudio({
 
       <div className="col-span-12 md:col-span-7">
         <p className="text-base text-ink-700 leading-relaxed mb-8 max-w-md">
-          Выбери зону и тапни любой цвет из палитры —
-          модель найдёт лицо и наложит макияж по точкам мимики.
-          Можно совмещать все три зоны.
+          Выбери зону и тапни оттенок. Для губ, щёк и век — свои палитры,
+          подобранные под подтон и глубину кожи. Можно совмещать все три зоны.
         </p>
 
         <div className="hairline pt-5 mb-6">
@@ -188,12 +196,12 @@ export default function MakeupStudio({
 
         <div className="hairline pt-5 mb-6">
           <div className="flex items-baseline justify-between mb-3">
-            <p className="label">Палитра</p>
+            <p className="label">Оттенки · {ZONES.find((z) => z.id === activeZone)?.label}</p>
             <p className="label !text-[10px]">кликни → применить</p>
           </div>
 
-          <div className="grid grid-cols-6 sm:grid-cols-8 gap-1.5">
-            {allPalette.map((c) => {
+          <div className="grid grid-cols-4 sm:grid-cols-6 gap-x-2 gap-y-3">
+            {zonePalette.map((c) => {
               const used = colors[activeZone] === c.hex;
               return (
                 <button
@@ -201,13 +209,20 @@ export default function MakeupStudio({
                   onClick={() => apply(c.hex)}
                   disabled={status !== "ready"}
                   title={`${c.name} · ${c.hex}`}
-                  className={`relative aspect-square rounded-md transition disabled:opacity-40 disabled:cursor-not-allowed ${
-                    used
-                      ? "ring-2 ring-accent ring-offset-2 ring-offset-cream-100"
-                      : "ring-1 ring-ink-100 hover:ring-ink-400"
-                  }`}
-                  style={{ background: c.hex }}
-                />
+                  className="text-left disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  <span
+                    className={`block aspect-square rounded-md transition ${
+                      used
+                        ? "ring-2 ring-accent ring-offset-2 ring-offset-cream-100"
+                        : "ring-1 ring-ink-100 hover:ring-ink-400"
+                    }`}
+                    style={{ background: c.hex }}
+                  />
+                  <span className="block mt-1 text-[11px] leading-tight text-ink-600 first-letter:uppercase">
+                    {c.name}
+                  </span>
+                </button>
               );
             })}
           </div>

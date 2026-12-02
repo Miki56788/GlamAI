@@ -2,15 +2,31 @@
 
 import { motion, AnimatePresence } from "framer-motion";
 import type { Swatch } from "@/lib/types";
+import { drapeTop, objectPosition, type FaceBox } from "@/lib/faceGeometry";
 
-export default function DrapeStudio({ photo, drape }: { photo: string; drape: Swatch | null }) {
+export default function DrapeStudio({
+  photo,
+  drape,
+  face
+}: {
+  photo: string;
+  drape: Swatch | null;
+  face?: FaceBox | null;
+}) {
+  // Полоса «ткани» начинается ниже подбородка: закрывает максимум шею, но не лицо.
+  // Если под подбородком места нет — кладём полосу под фото.
+  const top = drapeTop(face);
+  const below = top === null;
   return (
     <div className="md:sticky md:top-6">
       <div className="relative w-full max-w-[260px] mx-auto md:mx-0">
         <img
           src={photo}
           alt="портрет"
-          className="w-full aspect-[4/5] object-cover rounded-md ring-1 ring-ink-100"
+          className={`w-full aspect-[4/5] object-cover ring-1 ring-ink-100 ${
+            below && drape ? "rounded-t-md" : "rounded-md"
+          }`}
+          style={{ objectPosition: objectPosition(face) }}
         />
 
         <AnimatePresence mode="wait">
@@ -21,8 +37,13 @@ export default function DrapeStudio({ photo, drape }: { photo: string; drape: Sw
               animate={{ y: 0, opacity: 1 }}
               exit={{ y: 8, opacity: 0 }}
               transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
-              className="absolute left-0 right-0 bottom-0 h-[40%] rounded-b-md overflow-hidden pointer-events-none"
-              style={{ background: drape.hex }}
+              className={`${
+                below ? "relative h-14" : "absolute left-0 right-0 bottom-0"
+              } rounded-b-md overflow-hidden pointer-events-none`}
+              style={{
+                background: drape.hex,
+                ...(below ? {} : { height: `${((1 - (top ?? 0.7)) * 100).toFixed(1)}%` })
+              }}
             >
               <div
                 className="absolute inset-0 opacity-30"
